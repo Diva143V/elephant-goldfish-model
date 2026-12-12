@@ -29,13 +29,33 @@ def test_release_version_matches_source(release: dict) -> None:
     assert release["version_for_tag"](ROOT, f"v{version}") == version
 
 
-def test_reject_host_version_drift(release: dict, tmp_path: Path) -> None:
-    for name in ("plugin.json", ".claude-plugin/plugin.json", ".codex-plugin/plugin.json"):
+HOST_MANIFESTS = ("plugin.json", ".claude-plugin/plugin.json",
+                  ".codex-plugin/plugin.json", ".cursor-plugin/plugin.json",
+                  ".plugin/plugin.json")
+
+
+@pytest.mark.parametrize("drifted", HOST_MANIFESTS)
+def test_reject_host_version_drift(release: dict, tmp_path: Path, drifted: str) -> None:
+    assert release["HOST_MANIFESTS"] == HOST_MANIFESTS
+    for name in release["HOST_MANIFESTS"]:
         path = tmp_path / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps({"version": "0.1.0"}))
-    (tmp_path / ".codex-plugin/plugin.json").write_text('{"version":"0.2.0"}')
-    with pytest.raises(ValueError, match="codex-plugin"):
+    (tmp_path / drifted).write_text('{"version":"0.2.0"}')
+    with pytest.raises(ValueError, match=f"^{drifted}: version must match"):
+        release["version_for_tag"](tmp_path, "v0.1.0")
+
+
+@pytest.mark.parametrize("payload", ["[]", "null", '"0.1.0"', "123"])
+def test_reject_non_object_host_manifest(
+    release: dict, tmp_path: Path, payload: str,
+) -> None:
+    for name in release["HOST_MANIFESTS"]:
+        path = tmp_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({"version": "0.1.0"}))
+    (tmp_path / ".claude-plugin/plugin.json").write_text(payload)
+    with pytest.raises(ValueError, match=r"^Invalid manifest \.claude-plugin/plugin\.json:"):
         release["version_for_tag"](tmp_path, "v0.1.0")
 
 
@@ -72,3 +92,34 @@ def test_reject_invalid_commit_without_writing(
     with pytest.raises(ValueError, match="Git SHA"):
         release["prepare"](ROOT, f"v{version}", destination, commit)
     assert not destination.exists()
+
+
+def test_prepare_cleans_partial_output_after_build_failure(
+    release: dict, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    version = json.loads((ROOT / "plugin.json").read_text())["version"]
+    destination = tmp_path / "release"
+    prepare = release["prepare"]
+    original_build = prepare.__globals__["build"]
+    calls = 0
+
+    def fail_second_build(*args, **kwargs):
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            raise RuntimeError("Simulated second-build failure")
+        return original_build(*args, **kwargs)
+
+    monkeypatch.setitem(prepare.__globals__, "build", fail_second_build)
+
+    with pytest.raises(RuntimeError, match="Simulated second-build failure"):
+        release["prepare"](ROOT, f"v{version}", destination, "a" * 40)
+
+    assert not destination.exists()
+
+    monkeypatch.setitem(prepare.__globals__, "build", original_build)
+    release["prepare"](ROOT, f"v{version}", destination, "a" * 40)
+
+    assert (destination / f"egm-claude-{version}.zip").is_file()
+    assert (destination / f"egm-openai-{version}.zip").is_file()
+    assert (destination / "SHA256SUMS").is_file()

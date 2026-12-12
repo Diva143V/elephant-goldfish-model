@@ -1,6 +1,7 @@
 ---
 
 const repo = 'https://github.com/google/elephant-goldfish-model';
+import ThemeSelect from './docs/ThemeSelect.astro';
 
 const links = [
   { label: 'Apache 2.0', href: `${repo}/blob/HEAD/LICENSE` },
@@ -43,7 +44,17 @@ const links = [
               </li>
             ))
           }
+          <li class="cookie-control-item">
+            <button
+              type="button"
+              class="cookie-control glue-cookie-notification-bar-control"
+              aria-hidden="true"
+            >
+              Cookies management controls
+            </button>
+          </li>
         </ul>
+        <ThemeSelect />
       </nav>
     </div>
   </div>
@@ -51,7 +62,10 @@ const links = [
 
 <style>
   .footer {
-    padding-block: 0 24px;
+    padding-block: 0 40px;
+    position:relative;
+    z-index:20;
+    background:var(--md-sys-color-surface);
   }
 
   /* One row: legal on the left, links on the right. When the row cannot hold both,
@@ -73,7 +87,10 @@ const links = [
     gap: 4px 8px;
     font: var(--md-sys-typescale-label-md);
     font-weight: 400;
+    color:var(--md-sys-color-on-surface-variant);
   }
+
+  nav { display:flex; align-items:center; gap:16px; }
 
   /* The G takes the legal line's color. */
   .g {
@@ -92,17 +109,31 @@ const links = [
     gap: 4px 20px;
   }
 
-  li a {
+  li a,
+  .cookie-control {
     display: inline-flex;
     align-items: center;
     min-block-size: 24px;
     font: var(--md-sys-typescale-label-md);
     text-decoration: none;
     color: var(--md-sys-color-on-surface-variant);
+    background: none;
+    border: 0;
+    padding: 0;
+    cursor: pointer;
   }
 
-  li a:hover {
+  li a:hover,
+  .cookie-control:hover {
     color: var(--md-sys-color-on-surface);
     text-decoration: underline;
+  }
+
+  .cookie-control[aria-hidden='true'] {
+    display: none;
+  }
+
+  .cookie-control-item:has(.cookie-control[aria-hidden='true']) {
+    display: none;
   }
 </style>

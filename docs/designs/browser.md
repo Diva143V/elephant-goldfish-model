@@ -32,7 +32,7 @@ Spec-driven development of web applications, cloud consoles, developer portals, 
 ### In-Scope Goals
 *   **Interactive Inspection & Actuation**: Provide EGM agents with verified capabilities to navigate to target URLs, wait for network idle, click elements, fill form inputs, and capture DOM state.
 *   **Visual Evidence Capture**: Capture full-fidelity viewport screenshots (defaulting to standard 1:1 uncompressed PNG with configurable dimension and quality overrides) stored directly on disk and linked in markdown artifacts.
-*   **Cross-Platform Launcher Bridge**: Provide a zero-dependency launcher ([`scripts/launch_browser.py`](file:///d:/egm%20skill/elephant-goldfish-model/scripts/launch_browser.py)) supporting Windows, macOS, and Linux with dynamic ephemeral port binding (`--remote-debugging-port=0`).
+*   **Cross-Platform Fallback Bridge**: Provide a zero-dependency fallback launcher (`scripts/launch_browser.py`) supporting Windows, macOS, and Linux with dynamic ephemeral port binding (`--remote-debugging-port=0`) solely for CLI harnesses that lack native host browser tools.
 *   **Asymmetric Read-Only Review Integration**: Generate static inspection artifacts (`browser_inspection_report.md`) that downstream EGM review subagents (`egm-review`, `web_critic`) can evaluate using standard read-only file tools (`Read`).
 *   **Deterministic Process Lifecycle**: Supervise child browser processes via Windows Job Objects (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`) and POSIX process groups to prevent orphaned zombie processes.
 *   **Structured Error Diagnostics**: Return machine-readable error envelopes differentiating infrastructure failures (`INFRASTRUCTURE_FAILURE`) from target application defects (`TARGET_APP_FAILURE`).
@@ -54,7 +54,8 @@ Spec-driven development of web applications, cloud consoles, developer portals, 
 *   **Isolated Profile Execution**: Browser automation operates strictly inside an isolated, disposable browser profile (`$TEMP/egm-browser-profile-*`), preventing access to personal user data, production session cookies, or saved credentials.
 *   **Two-Layer URL Security Boundary**: Access is strictly governed by a positive protocol gate (restricting navigation to `http://` and `https://` only) and a host boundary (blocking cloud metadata IPs while allowlisting `localhost` preview routes and user-confirmed domains).
 *   **Artifact-First UX**: Raw HTML, DOM trees, and large traces must **NEVER** be dumped into the chat thread. All screenshots and audit summaries are written directly to markdown artifacts and surfaced via clean links.
-*   **Graceful Multi-Harness Degradation**: The skill actively probes for browser tools and display environments at runtime. If the active harness lacks browser actuation capabilities, it stops cleanly and prompts for manual developer input rather than hallucinating actions.
+*   **Host-First Delegation (PR #621 Alignment)**: Wherever the host environment provides native browser capabilities and permission controls (e.g., Antigravity's `browser` subagent or a host-configured browser MCP), `egm-browser` delegates all browser actions and permission checks directly to the host. EGM supplies the structured capture contract (target viewports, semantic DOM depth budgets, and `browser_inspection_report.md` output), reserving `scripts/launch_browser.py` strictly as an isolated fallback for harnesses without native browser tooling.
+*   **Graceful Multi-Harness Degradation**: The skill actively probes for browser tools and display environments at runtime. If the active harness lacks browser actuation capabilities and cannot launch the fallback cleanly, it stops and prompts for developer-supplied artifacts rather than guessing page state.
 
 ---
 
@@ -188,6 +189,14 @@ To prevent false PR rejections and infinite retry loops, errors are classified i
 | **Claude Code** | Host-configured MCP / `launch_browser.py` | Read-only (`Read`, `Grep`, `Glob`) | Halt with prompt to provide screenshot |
 | **Codex** | Local executor script | Read-only static artifact | Halt with prompt to paste HTML |
 | **ChatGPT / omp** | Runtime tool detection | Read-only static artifact | Fallback to user-supplied screenshot |
+
+### Why Static Host Snapshots Fall Short (Reproducible Case)
+
+Static screenshots and DOM snapshots supplied once at initial load (`t=0`) frequently omit defects required for Goldfish review against a specification:
+
+1.  **Depth & Responsive Viewport Blind Spots**: In a reproducible checkout fixture tested with `scripts/launch_browser.py --inspect`, a default desktop snapshot (`1280x800`, `--max-depth 4`) rendered cleanly (`200 OK`) and captured 4 interactive landmarks while silently missing a depth-7 button (`button#deep-action`). A targeted second pass (`--viewport 375x812 --max-depth 8`) surfaced both the missing interactive control (`5` landmarks) and mobile header wrapping caused by a fixed-width `.toolbar` (`460px`).
+2.  **Post-Interaction States & Runtime Exceptions**: Spec requirements covering modal accessibility (e.g., an unlabeled `×` close button revealed only after opening a modal) or action-triggered errors (JavaScript exceptions thrown on coupon apply or form submit) do not exist in initial `t=0` snapshots and require structured multi-step actuation plus runtime diagnostics.
+3.  **CLI Harness Portability**: Terminal-only harnesses lacking a pre-configured browser MCP cannot supply host screenshots or DOM snapshots during `/egm-review` without an isolated, zero-dependency fallback.
 
 ---
 
